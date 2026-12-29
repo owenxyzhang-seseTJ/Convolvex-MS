@@ -1,19 +1,18 @@
 #!/usr/bin/env node
-/**
- * Build `client.js` from the original Convolvex web frontend in `web/`.
- *
- * The upstream UI is a vanilla DOM application (`index.html`, `styles.css`,
- * `app.js`, `dems.js`, `ms.js`). Rather than re-implementing 2,000 lines of
- * scientific UI, this build embeds those exact files into a Shadow DOM mount and
- * redirects the frontend's `/api/v1` transport to the plugin Host RPC. All
- * numerical behaviour therefore stays the original Convolvex implementation.
- */
-import { readFile, writeFile } from 'node:fs/promises';
+/** Share the Python frontend in a checkout and include its sources in the npm archive. */
+import { existsSync } from 'node:fs';
+import { cp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const web = path.join(here, 'web');
+const shared = path.resolve(here, '../../src/convolvex/web');
+const bundled = path.join(here, 'web');
+const web = existsSync(shared) ? shared : bundled;
+if (process.argv.includes('--pack') && web === shared) {
+  const names = ['index.html', 'styles.css', 'app.js', 'dems.js', 'ms.js'];
+  await Promise.all(names.map(name => cp(path.join(shared, name), path.join(bundled, name))));
+}
 
 const [html, rawCss, appJs, demsJs, msJs, pkgText] = await Promise.all([
   readFile(path.join(web, 'index.html'), 'utf8'),

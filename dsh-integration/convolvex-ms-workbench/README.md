@@ -82,7 +82,7 @@ curl -s http://127.0.0.1:8899/api/v1/health
 
 ## 复用方式
 
-`build.mjs` 从 `web/` 读取原文件并生成 `client.js`：
+仓库中的 `build.mjs` 直接读取 `../../src/convolvex/web/`，生成 `client.js`。运行 `npm pack` 时，`prepack` 将同一套源码放入包内的 `web/`，解包后也能独立构建。
 
 - 原始 HTML 作为 Shadow DOM 内的静态标记；
 - 原始 CSS 限定在 Shadow DOM 中，并补充 DSH 主题映射；

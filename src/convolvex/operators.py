@@ -227,19 +227,27 @@ class Gradient(Operator):
         if not self.axes or len(set(self.axes)) != len(self.axes) or any(a < 0 or a >= len(self.input_shape) for a in self.axes): raise ValueError("invalid gradient axes")
         self.output_shape = (len(self.axes),) + self.input_shape
         self.norm_bound = 2 * np.sqrt(len(self.axes))
+        self._slices = []
+        for axis in self.axes:
+            left = [slice(None)] * len(self.input_shape)
+            right = left.copy()
+            left[axis], right[axis] = slice(None, -1), slice(1, None)
+            self._slices.append((tuple(left), tuple(right)))
+
     def forward(self, x):
-        x = self._x(x); out = np.zeros(self.output_shape)
-        for j,axis in enumerate(self.axes):
-            s = [slice(None)]*x.ndim; s[axis] = slice(0,-1)
-            out[(j,)+tuple(s)] = np.diff(x, axis=axis)
+        x = self._x(x)
+        out = np.zeros(self.output_shape)
+        for j, (left, right) in enumerate(self._slices):
+            np.subtract(x[right], x[left], out=out[j][left])
         return out
+
     def adjoint(self, y):
-        y = self._y(y); out = np.zeros(self.input_shape)
-        for j,axis in enumerate(self.axes):
-            a=[slice(None)]*out.ndim; b=a.copy()
-            a[axis]=slice(0,-1); b[axis]=slice(1,None)
-            v=y[(j,)+tuple(a)]
-            out[tuple(a)] -= v; out[tuple(b)] += v
+        y = self._y(y)
+        out = np.zeros(self.input_shape)
+        for j, (left, right) in enumerate(self._slices):
+            v = y[j][left]
+            out[left] -= v
+            out[right] += v
         return out
 
 
@@ -273,7 +281,8 @@ class SpectroTemporal(Operator):
         self.ops=[Convolution(h,samples,mode=mode,sample_volume=sample_volume) for h in kernels]
         lengths={a.output_shape for a in self.ops}
         if len(lengths)!=1: raise ValueError("all species must have equal output support")
-        self.mix=Mixing(response,self.ops[0].output_shape[0])
+        if self.ops[0].output_shape[0] != self.mix.input_shape[1]:
+            self.mix=Mixing(response,self.ops[0].output_shape[0])
         self.input_shape=(len(kernels),int(samples)); self.output_shape=self.mix.output_shape
         self.regularization_axes=(1,)
         self.norm_bound=self.mix.norm_bound*max(a.norm_bound for a in self.ops)
@@ -313,7 +322,14 @@ class KernelOperator(Operator):
         self.template=Convolution(np.ones(self.input_shape),self.x.shape,mode)
         self.output_shape=self.template.output_shape; self.mode=mode
         self.norm_bound=float(np.sum(abs(self.x))); self.positive=bool(np.all(self.x>=0))
-    def forward(self,h): return Convolution(self._x(h),self.x.shape,self.mode).forward(self.x)
+    def forward(self,h):
+        # Kernel trials share the FFT grid and crop. The public input remains mutable.
+        if self.x.shape != self.template.input_shape or self.mode != self.template.mode:
+            return Convolution(self._x(h), self.x.shape, self.mode).forward(self.x)
+        shape = self.template.fft_shape
+        spectrum = fft.rfftn(self._x(h), shape)
+        result = fft.irfftn(fft.rfftn(array(self.x, "x"), shape) * spectrum, shape)
+        return result[self.template.crop].copy()
     def adjoint(self,y):
         z=np.zeros(self.template.full_shape); z[self.template.crop]=self._y(y)
         return signal.correlate(z,self.x,mode="valid",method="fft")

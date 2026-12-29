@@ -30,3 +30,4 @@ src/convolvex/_native/*.dll
 validation_local/
 validation_*/
 test-results.xml
+/dsh-integration/convolvex-ms-workbench/web/
